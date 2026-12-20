@@ -12,11 +12,40 @@ TARGET_CLASSES = {
     3: "motorcycle",
     5: "bus",
     7: "truck",
-    # Custom / extended model classes (will be no-ops on standard yolov8n)
-    # but are registered so any fine-tuned model with these IDs works automatically
-    8: "ambulance",
-    9: "fire_truck",
 }
+
+_CLASS_ALIASES = {
+    "car": "car",
+    "motorcycle": "motorcycle",
+    "motorbike": "motorcycle",
+    "bus": "bus",
+    "truck": "truck",
+    "ambulance": "ambulance",
+    "fire_truck": "fire_truck",
+    "firetruck": "fire_truck",
+    "fire_engine": "fire_truck",
+}
+
+
+def _model_class_names(model):
+    """Return model class names as an integer-keyed mapping across YOLO versions."""
+    names = getattr(model, "names", {})
+    if isinstance(names, dict):
+        return {int(class_id): str(name) for class_id, name in names.items()}
+    if isinstance(names, (list, tuple)):
+        return {class_id: str(name) for class_id, name in enumerate(names)}
+    return {}
+
+
+def get_vehicle_class_ids(model):
+    """Select vehicle and emergency classes by label, not assumed custom COCO IDs."""
+    class_names = _model_class_names(model)
+    detected_ids = [
+        class_id
+        for class_id, name in class_names.items()
+        if name.strip().lower().replace(" ", "").replace("-", "_") in _CLASS_ALIASES
+    ]
+    return sorted(detected_ids or TARGET_CLASSES)
 
 def load_model(weights_path="models/yolo_model/yolov8n.pt"):
     """Loads the YOLO model"""
@@ -38,6 +67,7 @@ def detect_vehicles(frame, model, results=None):
         results = model.track(frame, persist=True, conf=0.25, verbose=False)
     
     detections = []
+    model_names = _model_class_names(model)
     
     for result in results:
         boxes = result.boxes
@@ -48,7 +78,11 @@ def detect_vehicles(frame, model, results=None):
         for i in range(len(boxes)):
             cls_id = int(boxes.cls[i].cpu().item())
             
-            if cls_id in TARGET_CLASSES:
+            raw_name = model_names.get(cls_id, "").strip().lower().replace(" ", "").replace("-", "_")
+            class_name = _CLASS_ALIASES.get(raw_name)
+            if class_name is None and not model_names:
+                class_name = TARGET_CLASSES.get(cls_id)
+            if class_name:
                 x1, y1, x2, y2 = boxes.xyxy[i].cpu().numpy()
                 conf = boxes.conf[i].cpu().item()
                 # Tracker IDs may be None on the very first frame or after an ID reset.
@@ -57,8 +91,6 @@ def detect_vehicles(frame, model, results=None):
                     track_id = int(boxes.id[i].cpu().item())
                 else:
                     track_id = -1
-                class_name = TARGET_CLASSES[cls_id]
-                
                 detections.append({
                     "bbox": [int(x1), int(y1), int(x2), int(y2)],
                     "class_name": class_name,

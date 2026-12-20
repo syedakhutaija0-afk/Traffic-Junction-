@@ -7,6 +7,9 @@ import sys
 import os
 from src.simulation import run_simulation
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+os.chdir(BASE_DIR)
+
 
 def main():
     print("=" * 60)
